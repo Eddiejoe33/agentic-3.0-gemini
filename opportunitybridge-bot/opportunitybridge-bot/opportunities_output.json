@@ -1,0 +1,29 @@
+{
+  "target_community": "immigrants",
+  "jobs_found": 1,
+  "jobs": [
+    {
+      "title": "Senior Python Developer - Fully Remote",
+      "company": "TechGlobal Inc",
+      "description": "Looking for Python developers. Visa sponsorship available for qualified international candidates. Great benefits package.",
+      "url": "https://example.com/job/123",
+      "date_posted": "2024-01-15",
+      "filter_tags": [
+        "visa sponsorship",
+        "international",
+        "sponsorship"
+      ],
+      "community_score": 30
+    }
+  ],
+  "metrics": {
+    "total_analyzed": 3,
+    "community_matches": 1,
+    "match_rate": "33.3%",
+    "primary_keywords": [
+      "international",
+      "sponsorship",
+      "visa sponsorship"
+    ]
+  }
+}
