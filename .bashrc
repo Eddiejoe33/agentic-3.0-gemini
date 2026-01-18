@@ -117,3 +117,7 @@ if ! shopt -oq posix; then
 fi
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/usr/lib/go/bin
 export PATH=$PATH:/home/userland
+alias python=python3
+alias python=python3
+export BROWSERSTACK_USERNAME=edwardjoel_SdTMHj
+export BROWSERSTACK_ACCESS_KEY=yZDHRS4RgeVYdZ2VQNtD

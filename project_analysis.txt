@@ -1,0 +1,27 @@
+=== PROJECT ANALYSIS ===
+Tue Dec 16 20:28:47 UTC 2025
+
+=== FILE COUNT BY TYPE ===
+Python files: 47
+JSON files: 1
+Log files: 2
+
+=== MAIN PROJECT FILES ===
+1. telegram_job_scraper.py - #!/usr/bin/env python3
+2. telegram_bot.py - import requests
+3. test_selenium_final.py - from selenium import webdriver
+
+=== RECENTLY MODIFIED FILES ===
+-rw------- 1 userland userland  5296 Dec 16 20:18 telegram_job_scraper.py
+-rw------- 1 userland userland   531 Dec 16 20:09 test_proper.py
+-rw------- 1 userland userland 17884 Dec 16 20:09 sgmllib.py
+-rw------- 1 userland userland   834 Dec 16 20:08 debug_sgml.py
+-rw------- 1 userland userland   529 Dec 16 20:06 simple_test.py
+-rw------- 1 userland userland   596 Dec 16 20:06 use_sgml_fixed.py
+-rw------- 1 userland userland   223 Dec 16 20:05 check_sgml.py
+-rw------- 1 userland userland   357 Dec 16 20:04 use_sgml.py
+-rw------- 1 userland userland   459 Dec 16 20:02 test_html.py
+-rw------- 1 userland userland   140 Dec 16 20:01 super_easy.py
+
+=== CHECKING FOR JOBS.JSON ===
+jobs.json exists with 3 jobs

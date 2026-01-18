@@ -1,0 +1,26 @@
+[
+  {
+    "id": 0,
+    "content": "🚀 Hiring: Senior Python Developer We're hiring a Python developer for remote work. Contact: jobs@company.com ",
+    "title": "🚀 Hiring: Senior Python Developer",
+    "emails": [
+      "jobs@company.com"
+    ],
+    "links": [
+      "https://careers.company.com/python-dev"
+    ],
+    "timestamp": "2025-12-16T20:18:32.986773"
+  },
+  {
+    "id": 1,
+    "content": "Data Analyst Position Looking for a data analyst with SQL and Python skills. Location: New York or Remote ",
+    "title": "Data Analyst Position",
+    "timestamp": "2025-12-16T20:18:32.988804"
+  },
+  {
+    "id": 2,
+    "content": "Not a job posting This is just a regular message, not about hiring. ",
+    "title": "Not a job posting",
+    "timestamp": "2025-12-16T20:18:32.989368"
+  }
+]

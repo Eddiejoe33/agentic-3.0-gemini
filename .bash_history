@@ -1,326 +1,3 @@
-            "log_level": "INFO"
-        }
-        
-        # Create config directory if not exists
-        os.makedirs("config", exist_ok=True)
-        
-        # Load existing config or create new
-        if os.path.exists(config_file):
-            try:
-                with open(config_file, 'r') as f:
-                    loaded = json.load(f)
-                    default_config.update(loaded)
-                    self.log(f"Loaded config from {config_file}")
-            except Exception as e:
-                self.log(f"Error loading config: {e}")
-        else:
-            # Create initial config
-            with open(config_file, 'w') as f:
-                json.dump(default_config, f, indent=2)
-            self.log(f"Created default config at {config_file}")
-            
-        return default_config
-    
-    def setup_directories(self):
-        """Create necessary directories"""
-        for directory in ["logs", "data", "templates", "output"]:
-            os.makedirs(directory, exist_ok=True)
-    
-    def log(self, message, level="INFO"):
-        """Log messages"""
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        log_entry = f"[{timestamp}] [{level}] {message}"
-        
-        # Print to console
-        print(log_entry)
-        
-        # Save to log file
-        log_file = f"logs/automation_{datetime.now().strftime('%Y%m%d')}.log"
-        with open(log_file, 'a') as f:
-            f.write(log_entry + '\n')
-    
-    def send_email_smtp(self, to_email, subject, body, html_body=None):
-        """Send email using SMTP"""
-        try:
-            # Create message
-            if html_body:
-                msg = MIMEMultipart('alternative')
-                msg.attach(MIMEText(body, 'plain'))
-                msg.attach(MIMEText(html_body, 'html'))
-            else:
-                msg = MIMEText(body, 'plain')
-            
-            msg['Subject'] = subject
-            msg['From'] = f"{self.config['sender_name']} <{self.config['sender_email']}>"
-            msg['To'] = to_email
-            
-            # Connect and send
-            with smtplib.SMTP(self.config['smtp_server'], self.config['smtp_port']) as server:
-                server.starttls()
-                
-                # Get password (in real use, use environment variable or secure storage)
-                password = os.getenv("EMAIL_PASSWORD", "")
-                if not password:
-                    self.log("WARNING: EMAIL_PASSWORD environment variable not set")
-                    # For demo, we'll skip actual sending
-                    self.log(f"Would send to {to_email}: {subject[:30]}...")
-                    return True
-                
-                server.login(self.config['sender_email'], password)
-                server.send_message(msg)
-            
-            self.log(f"Email sent successfully to {to_email}")
-            self.save_sent_record(to_email, subject, "success")
-            return True
-            
-        except Exception as e:
-            self.log(f"Failed to send email to {to_email}: {e}", "ERROR")
-            self.save_sent_record(to_email, subject, "failed", str(e))
-            return False
-    
-    def save_sent_record(self, to_email, subject, status, error=""):
-        """Save record of sent email"""
-        record = {
-            "timestamp": datetime.now().isoformat(),
-            "to": to_email,
-            "subject": subject,
-            "status": status,
-            "error": error
-        }
-        
-        record_file = f"output/sent_{datetime.now().strftime('%Y%m%d')}.jsonl"
-        with open(record_file, 'a') as f:
-            f.write(json.dumps(record) + '\n')
-    
-    def load_recipients_csv(self, filepath):
-        """Load recipients from CSV file"""
-        recipients = []
-        try:
-            with open(filepath, 'r') as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    recipients.append(row)
-            self.log(f"Loaded {len(recipients)} recipients from {filepath}")
-        except Exception as e:
-            self.log(f"Error loading CSV {filepath}: {e}", "ERROR")
-        
-        return recipients
-    
-    def load_recipients_json(self, filepath):
-        """Load recipients from JSON file"""
-        try:
-            with open(filepath, 'r') as f:
-                recipients = json.load(f)
-            self.log(f"Loaded {len(recipients)} recipients from {filepath}")
-            return recipients
-        except Exception as e:
-            self.log(f"Error loading JSON {filepath}: {e}", "ERROR")
-            return []
-    
-    def process_notification_batch(self, recipients_file, template_name="default"):
-        """Process a batch of notifications"""
-        self.log(f"Starting batch processing: {recipients_file}")
-        
-        # Determine file type and load
-        if recipients_file.endswith('.csv'):
-            recipients = self.load_recipients_csv(recipients_file)
-        elif recipients_file.endswith('.json'):
-            recipients = self.load_recipients_json(recipients_file)
-        else:
-            self.log(f"Unsupported file format: {recipients_file}", "ERROR")
-            return
-        
-        if not recipients:
-            self.log("No recipients to process")
-            return
-        
-        # Load template
-        template_file = f"templates/{template_name}.txt"
-        template = self.load_template(template_file)
-        
-        # Process each recipient
-        success_count = 0
-        fail_count = 0
-        
-        for i, recipient in enumerate(recipients, 1):
-            self.log(f"Processing {i}/{len(recipients)}: {recipient.get('email', 'No email')}")
-            
-            # Prepare personalized content
-            email_content = self.personalize_template(template, recipient)
-            subject = self.personalize_subject(recipient.get('subject', 'Notification'), recipient)
-            
-            # Send email
-            if self.send_email_smtp(
-                recipient.get('email'),
-                subject,
-                email_content
-            ):
-                success_count += 1
-            else:
-                fail_count += 1
-            
-            # Rate limiting
-            if i < len(recipients):
-                time.sleep(self.config.get('delay_between_emails', 1))
-        
-        # Summary
-        self.log(f"Batch completed: {success_count} sent, {fail_count} failed")
-        
-        # Save summary
-        summary = {
-            "date": datetime.now().isoformat(),
-            "file": recipients_file,
-            "total": len(recipients),
-            "success": success_count,
-            "failed": fail_count,
-            "template": template_name
-        }
-        
-        summary_file = f"output/summary_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-        with open(summary_file, 'w') as f:
-            json.dump(summary, f, indent=2)
-        
-        return summary
-    
-    def load_template(self, template_file):
-        """Load email template"""
-        if os.path.exists(template_file):
-            with open(template_file, 'r') as f:
-                return f.read()
-        else:
-            # Default template
-            return """Hello {name},
-
-This is a notification from our system.
-
-Best regards,
-Notification Team"""
-    
-    def personalize_template(self, template, data):
-        """Replace placeholders in template"""
-        result = template
-        for key, value in data.items():
-            placeholder = "{" + key + "}"
-            result = result.replace(placeholder, str(value))
-        return result
-    
-    def personalize_subject(self, subject_template, data):
-        """Personalize subject line"""
-        return self.personalize_template(subject_template, data)
-    
-    def run_interactive(self):
-        """Run in interactive mode"""
-        print("="*60)
-        print("CLIENT EMAIL AUTOMATION SYSTEM")
-        print("="*60)
-        print(f"Version: 1.0 | Python: {sys.version.split()[0]}")
-        print(f"Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-        print("="*60)
-        
-        # Check for data files
-        data_files = []
-        if os.path.exists("data"):
-            data_files = [f for f in os.listdir("data") if f.endswith(('.csv', '.json'))]
-        
-        if data_files:
-            print("\nAvailable data files:")
-            for i, f in enumerate(data_files, 1):
-                print(f"  {i}. data/{f}")
-            
-            choice = input(f"\nSelect file (1-{len(data_files)}) or enter path: ").strip()
-            if choice.isdigit() and 1 <= int(choice) <= len(data_files):
-                filepath = f"data/{data_files[int(choice)-1]}"
-            else:
-                filepath = choice
-        else:
-            filepath = input("\nEnter path to recipients file: ").strip()
-        
-        # Template selection
-        templates = []
-        if os.path.exists("templates"):
-            templates = [f for f in os.listdir("templates") if f.endswith('.txt')]
-        
-        if templates:
-            print("\nAvailable templates:")
-            for i, t in enumerate(templates, 1):
-                print(f"  {i}. {t.replace('.txt', '')}")
-            
-            t_choice = input(f"\nSelect template (1-{len(templates)}) or Enter for default: ").strip()
-            if t_choice.isdigit() and 1 <= int(t_choice) <= len(templates):
-                template = templates[int(t_choice)-1].replace('.txt', '')
-            else:
-                template = "default"
-        else:
-            template = "default"
-        
-        # Confirm
-        print(f"\nReady to process:")
-        print(f"  File: {filepath}")
-        print(f"  Template: {template}")
-        
-        confirm = input("\nStart processing? (yes/no): ").strip().lower()
-        if confirm not in ['yes', 'y']:
-            print("Cancelled.")
-            return
-        
-        # Process
-        print("\n" + "="*60)
-        result = self.process_notification_batch(filepath, template)
-        
-        if result:
-            print("\n" + "="*60)
-            print("PROCESSING COMPLETE")
-            print("="*60)
-            print(f"Total recipients: {result['total']}")
-            print(f"Successfully sent: {result['success']}")
-            print(f"Failed: {result['failed']}")
-            print(f"Success rate: {(result['success']/result['total'])*100:.1f}%")
-            print("\nCheck 'output' directory for detailed logs.")
-            print("="*60)
-
-if __name__ == "__main__":
-    automator = EmailAutomator()
-    
-    # Check for command line arguments
-    if len(sys.argv) > 1:
-        # Run with provided file
-        filepath = sys.argv[1]
-        template = sys.argv[2] if len(sys.argv) > 2 else "default"
-        automator.process_notification_batch(filepath, template)
-    else:
-        # Run interactive mode
-        automator.run_interactive()
-EOF
-
-# 3. Create sample data
-cat > data/sample_clients.csv << 'EOF'
-email,name,subject,message,company
-test@example.com,John Doe,Welcome to our service,"We're excited to have you join our platform!",Tech Corp
-test@example.com,Jane Smith,Your account is active,"Your account has been successfully activated.",Marketing Inc
-test@example.com,Bob Wilson,Important update,"Please review the latest updates to our terms.",Sales Co
-EOF
-
-# 4. Create sample template
-cat > templates/welcome.txt << 'EOF'
-Hello {name},
-
-Welcome to our platform! We're excited to have {company} on board.
-
-{message}
-
-Your account details:
- Email: {email}
- Account Type: Standard
- Setup Date: {date}
-
-To get started:
-1. Log into your account
-2. Complete your profile
-3. Explore features
-
-Need help? Reply to this email or contact support.
-
-Best regards,
 The Team
 EOF
 
@@ -1998,3 +1675,326 @@ print("   Look for emails with 'FINAL TEST' in subject")
 EOF
 
 # Run the final definitive test
+job-automation/
+cd job-automation
+cd ~
+pwd
+cd job-automation
+mkdir job-automation
+ls
+cd job-automation
+pwd
+cd job-automation
+userland@localhost:~/job-automation$
+mkdir collectors normalizer database
+ls
+mkdir collectors normalizer database
+vi collectors/remoteok.py
+apt update
+apt install nano -y
+nano collectors/remoteok.py
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+pwd
+ls
+nano requirements.txt
+pip install -r requirements.txt
+python run_collectors.py
+ls -l
+ls
+python run_collectors.py
+nano run_collectors.py
+ls
+python run_collectors.py
+nano collectors/remoteok.py
+nano collectors/remotive.py
+python run_collectors.py
+touch collectors/__init__.py
+touch normalizer/__init__.py
+touch database/__init__.py
+ls collectors
+ls normalizer
+ls databasepython run_collectors.py
+ls database
+ls -R
+nano normalizer/normalize.py
+python run_collectors.py
+ls database
+touch database/__init__.py
+pwd
+python run_collectors.py
+nano database/db.py
+nano database/models.py
+ls -R
+pwd
+python run_collectors.py
+nano collectors/remotive.py
+python
+python run_collectors.py
+pwd
+git init
+nano .gitignore
+git add .
+git commit -m "Initial commit: Job automation collector"
+git remote -v
+git remote add origin https://github.com/yourusername/job-automation.git
+git add .https://github.com/Eddiejoe33/job-automation.git
+git remote remove origin   # remove old wrong remote
+git remote add origin https://github.com/Eddiejoe33/job-automation.git
+git add .
+git commit -m "Initial commit: job automation collector"
+git branch -M main
+git push -u origin main
+cd ~/job-automation
+git remote remove origin
+git remote add origin https://github.com/Eddiejoe33/Job-Automation.git
+git remote -vcd ~/job-automation
+pwd
+git remote remove origin
+git remote add origin https://github.com/Eddiejoe33/Job-Automation.git
+git remote -v
+git add .
+git commit -m "Initial job automation system"
+git branch -M main
+git push -u origin main
+cd ~/job-automation
+pwd
+git remote remove origin
+git remote add origin https://github.com/Eddiejoe33/job-automation.git
+git remote -v
+git add .
+git commit -m "Initial job automation system"
+git branch -M main
+git push -u origin main
+git push https://github.com/Eddiejoe33/job-automation.git main
+cd ~/job-automation
+git remote remove origin
+git remote add origin PASTE_THE_URL_HERE
+git remote -v
+git push https://github.com/Eddiejoe33/job-automation.git main
+cd ~/job-automation
+git remote remove origin
+git remote add origin https://github.com/Eddiejoe33/job-automation.git
+git remote -v
+git add .
+git commit -m "Initial job automation system"
+git branch -M main
+git push -u origin main
+git clone https://github.com/Eddiejoe33/beginner-ai-conversation-engine.git
+cd beginner-ai-conversation-engine
+git clone https://github.com/Eddiejoe33/beginner-ai-conversation-engine.git
+cd beginner-ai-conversation-engine
+clear
+git clone https://github.com/Eddiejoe33/beginner-ai-conversation-engine.git
+cd beginner-ai-conversation-engine
+hello
+hi
+git clone https://github.com/Eddiejoe33/beginner-ai-conversation-engine.git
+cd beginner-ai-conversation-engine
+python main.py
+git clone https://github.com/Eddiejoe33/beginner-ai-conversation-engine.git
+cd beginner-ai-conversation-engine
+pip install -r requirements.txt
+python main.py
+clear
+python main.py
+clear
+git clone https://github.com/Eddiejoe33/beginner-ai-conversation-engine.git
+cd beginner-ai-conversation-engine
+git clone https://github.com/Eddiejoe33/beginner-ai-conversation-engine.git
+cd beginner-ai-conversation-engine
+python main.py
+python --version
+sudo apt update
+sudo apt install -y python3 python3-pip python3-venv
+python3 --version
+echo "alias python=python3" >> ~/.bashrc
+source ~/.bashrc
+python --version
+mkdir selenium_automation
+cd selenium_automation
+pwd
+python -m venv venv
+source venv/bin/activate
+pip install selenium python-dotenv webdriver-manager
+python --version
+sudo apt install -y chromium-browser chromium-chromedriver
+chromedriver --version
+which chromedriver
+whereis chromedriver
+/usr/bin/chromedriver --version
+chromium --version
+sudo apt install -y chromium
+sudo apt install -y chromium-browser
+which chromium
+/usr/bin/chromedriver
+nano test_headless.py
+python test_headless.py
+sudo apt update
+sudo apt install -y firefox geckodriver
+firefox --version
+geckodriver --version
+nano test_headless.py
+python test_headless.py
+which geckodriver
+whereis geckodriver
+ls -l /path/to/geckodriver
+which firefox
+firefox --version
+sudo apt update
+sudo apt install firefox-esr -y
+sudo apt install chromium-browser -y
+chromium-browser --version
+which chromedriver
+nano test_headless.py
+python test_headless.py
+pip install playwright
+playwright install chromium
+python test_headless.py
+pwd
+ls
+nano test_playwright.py
+python test_playwright.py
+(venv)
+clear
+python3 --version
+python3 -m ensurepip --upgrade
+python3 -m pip --version
+rm -rf venv
+python3 -m venv venv
+deactivate
+ls
+python3 -m venv venv
+source venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install playwright
+sudo apt update
+sudo apt install firefox -y
+firefox --version
+sudo apt install firefox-geckodriver -y
+sudo add-apt-repository ppa:mozillateam/ppa
+sudo apt update
+sudo apt install firefox-esr -y
+pip install selenium
+python -c "import selenium; print(selenium.__version__)"
+nano remote_test.py
+python remote_test.py
+cd ~/selenium_automation
+nano bs_remote_test.py
+python bs_remote_test.py
+nano bs_remote_test.py
+python bs_remote_test.py
+export BROWSERSTACK_USERNAME="your_real_username"
+BROWSERSTACK_USERNAME="your_real_username"
+export BROWSERSTACK_ACCESS_KEY=export BROWSERSTACK_USERNAME="edwardjoel_SdTMHj"
+export BROWSERSTACK_ACCESS_KEY="yZDHRS4RgeVYdZ2VQNtD"
+nano bs_remote_test.py
+python bs_remote_test.py
+echo $BROWSERSTACK_USERNAME
+echo $BROWSERSTACK_ACCESS_KEY
+python - <<EOF
+import os
+print("Username set:", bool(os.getenv("BROWSERSTACK_USERNAME")))
+print("Key set:", bool(os.getenv("BROWSERSTACK_ACCESS_KEY")))
+EOF
+
+nano bs_remote_test.py
+python bs_remote_test.py
+nano bs_remote_test.py
+python bs_remote_test.py
+userland@localhost:/selenium_automation$ python bs_remote_test.py
+/home/userland/selenium_automation/venv/lib/python3.10/site-packages/selenium/webdriver/remote/remote_connection.py:419: UserWarning: Embedding username and password in URL could be insecure, use ClientConfig instead
+headers = self.get_remote_connection_headers(parsed_url, self._client_config.keep_alive)
+Title is: Example Domain
+mkdir -p config core pages tests utils
+touch config/__init__.py core/__init__.py pages/__init__.py tests/__init__.py utils/__init__.py
+ls
+nano core/driver_factory.py
+nano pages/example_page.py
+nano tests/test_example_flow.py
+python tests/test_example_flow.py
+~/selenium_automation
+python -m tests.test_example_flow
+ls core/__init__.py
+ls pages/__init__.py
+ls tests/__init__.py
+nano tests/test_example_flow.py
+cd ~/selenium_automation
+python -m tests.test_example_flow
+nano pages/example_page.py
+python -m tests.test_example_flow
+nano core/base_page.py
+nano pages/example_page.py
+python -m tests.test_example_flow
+nano tests/test_example_flow.py
+python -m tests.test_example_flow
+cd ~/selenium_automation
+source venv/bin/activate
+nano core/driver_factory.py
+nano core/base_page.py
+nano pages/example_page.py
+nano tests/test_example_flow.py
+export BROWSERSTACK_USERNAME="your_username_here"
+export BROWSERSTACK_ACCESS_KEY="your_access_key_here"
+echo $BROWSERSTACK_USERNAME
+echo $BROWSERSTACK_ACCESS_KEY
+nano ~/.bashrc
+source ~/.bashrc
+echo $BROWSERSTACK_USERNAME
+echo $BROWSERSTACK_ACCESS_KEY
+ls
+nano core/driver_factory.py
+nano core/base_page.py
+nano pages/example_page.py
+nano tests/test_example_flow.py
+python -m tests.test_example_flow
+nano .gitignore
+git init
+git status
+git add .
+git commit -m "Initial Selenium automation framework with BrowserStack"
+git remote add origin https://github.com/Eddiejoe33/selenium-browserstack-framework.git
+git branch -M main
+git push -u origin main
+cd ~/selenium_automation
+git remote remove origin
+https://github.com/Eddiejoe33/selenium-browserstack-free.git
+cd ~/selenium_automation
+git remote remove origin
+git remote add origin https://github.com/Eddiejoe33/selenium-browserstack-free.git
+git remote -v
+git branch -M main
+git push -u origin main
+cd ~/selenium_automation
+nano README.md
+git status
+git add README.md
+git commit -m "Add professional README"
+git push
+nano .github/workflows/selenium-tests.yml
+mkdir -p .github/workflows
+ls .github/workflows
+nano .github/workflows/selenium-tests.yml
+git status
+git add .github/workflows/selenium-tests.yml
+git commit -m "Add GitHub Actions CI for Selenium tests"
+git push
+git config --global --unset user.password
+git config --global --unset credential.helper
+git push
+nano requirements.txt
+git add requirements.txt
+git commit -m "Add requirements.txt for CI"
+git push
+.github/workflows/selenium-tests.yml
+git add .github/workflows/selenium-tests.yml
+git commit -m "Fix CI: conditionally run Selenium tests"
+git push
+mkdir -p .github/workflows
+nano .github/workflows/selenium-tests.yml
+git add .github/workflows/selenium-tests.yml
+git commit -m "Fix CI: conditional Selenium execution"
+git push
+git pull --rebase origin main
+git push
